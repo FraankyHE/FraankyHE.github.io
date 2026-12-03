@@ -1,0 +1,114 @@
+[
+  {
+    "name": "AVECREN (CaldoPollo)",
+    "os": "Linux",
+    "platform": "The Hackers Labs",
+    "difficulty": "easy",
+    "tags": [
+      "SSTI",
+      "Flask",
+      "Jinja2",
+      "Pydoc3",
+      "Sudo"
+    ],
+    "file": "avecren.html"
+  },
+  {
+    "name": "Aceituno",
+    "os": "Linux",
+    "platform": "The Hackers Labs",
+    "difficulty": "easy",
+    "tags": [
+      "WordPress",
+      "CVE-2020-24186",
+      "MariaDB",
+      "Sudo"
+    ],
+    "file": "aceituno.html"
+  },
+  {
+    "name": "BocataCalamares",
+    "os": "Ubuntu",
+    "platform": "The Hackers Labs",
+    "difficulty": "easy",
+    "tags": [
+      "SQLi",
+      "Lectura de archivos",
+      "Sudo"
+    ],
+    "file": "bocatacalamares.html"
+  },
+  {
+    "name": "CasaPaco",
+    "os": "Debian",
+    "platform": "The Hackers Labs",
+    "difficulty": "easy",
+    "tags": [
+      "Command Injection",
+      "CRON",
+      "SUID"
+    ],
+    "file": "casapaco.html"
+  },
+  {
+    "name": "Campana Feliz",
+    "os": "Debian",
+    "platform": "The Hackers Labs",
+    "difficulty": "easy",
+    "tags": [
+      "PHP",
+      "Sudo",
+      "Análisis de código"
+    ],
+    "file": "campana-feliz.html"
+  },
+  {
+    "name": "Avengers",
+    "os": "Ubuntu",
+    "platform": "The Hackers Labs",
+    "difficulty": "easy",
+    "tags": [
+      "FTP",
+      "MySQL",
+      "SSH",
+      "Sudo"
+    ],
+    "file": "avengers.html"
+  },
+  {
+    "name": "Academy",
+    "os": "Linux",
+    "platform": "The Hackers Labs",
+    "difficulty": "easy",
+    "tags": [
+      "WordPress",
+      "CRON",
+      "SUID"
+    ],
+    "file": "academy.html"
+  },
+  {
+    "name": "Cachopo",
+    "os": "Linux",
+    "platform": "The Hackers Labs",
+    "difficulty": "easy",
+    "tags": [
+      "Esteganografía",
+      "SSH",
+      "Sudo"
+    ],
+    "file": "cachopo.html"
+  },
+  {
+    "name": "CanYouHackMe",
+    "os": "Linux",
+    "platform": "The Hackers Labs",
+    "difficulty": "easy",
+    "tags": [
+      "SSH",
+      "Docker",
+      "Linux"
+    ],
+    "file": "canyouhackme.html"
+  }
+]

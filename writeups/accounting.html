@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="Accounting en The Hackers Labs: enumeración SMB, credenciales expuestas, MSSQL, xp_cmdshell y NTFS ADS."><title>Accounting | FrankyHE</title><link rel="stylesheet" href="../assets/style.css?v=5"></head>
+<body><header class="topbar"><a class="brand" href="../">&lt;Franky<span>HE</span>/&gt;</a><a href="catalogo.html?nivel=easy">← Pan comido</a></header>
+<main class="article"><a class="back" href="catalogo.html?nivel=easy">← Volver a Pan comido</a><p class="eyebrow">THE HACKERS LABS · WINDOWS · PAN COMIDO</p><h1>Accounting — De SMB anónimo a SYSTEM</h1>
+<p>Resolución de un laboratorio Windows donde un recurso SMB accesible sin credenciales expone información de conexión a SQL Server. La cadena culmina en ejecución de comandos como SYSTEM y una flag almacenada en un flujo alternativo NTFS.</p>
+<h2>1. Reconocimiento</h2><p>El descubrimiento por ARP identificó la máquina en la red local. Un escaneo TCP completo reveló SMB (445), servicios RPC, MSMQ, HTTPAPI (9080/9083) y Microsoft SQL Server 2017 (49992).</p>
+<pre><code>arp-scan -I ens33 --localnet --ignoredups
+nmap -p- --open -sS --min-rate 5000 -n -Pn 192.168.0.42 -oG allPorts
+nmap -sCV -p135,139,445,1801,2103,2105,2107,9080,9083,49992 192.168.0.42 -oN targeted</code></pre>
+<p>Las respuestas HTTP en 9080 y 9083 fueron 404 con Microsoft-HTTPAPI/2.0. Se priorizó la enumeración SMB.</p>
+<h2>2. Enumeración SMB</h2><pre><code>smbclient -L //192.168.0.42 -N
+smbclient //192.168.0.42/Compac -N
+# Dentro de smbclient:
+ls
+cd Empresas
+ls
+get SQL.txt</code></pre>
+<p>El recurso <code>Compac</code> permitía lectura sin contraseña. En <code>Empresas/SQL.txt</code> había información de la instancia <code>COMPAC</code> y credenciales de administrador de SQL Server. Esta exposición constituyó el vector de acceso inicial.</p>
+<h2>3. Acceso a MSSQL</h2><p>Las credenciales halladas permitieron iniciar sesión con Impacket en el puerto 49992. La contraseña se omite deliberadamente en la publicación.</p>
+<pre><code># Esquema de conexión, con credenciales obtenidas en el laboratorio:
+impacket-mssqlclient 'sa:&lt;PASSWORD&gt;@192.168.0.42' -port 49992</code></pre>
+<pre><code>SELECT SYSTEM_USER;
+SELECT IS_SRVROLEMEMBER('sysadmin');
+SELECT servicename, service_account FROM sys.dm_server_services;</code></pre>
+<p>La sesión era <code>sa</code>, pertenecía a <code>sysadmin</code> y el servicio SQL Server (COMPAC) se ejecutaba como <code>LocalSystem</code>.</p>
+<h2>4. Ejecución de comandos</h2><p><code>xp_cmdshell</code> ya estaba habilitado. Al ejecutarlo desde SQL Server, los comandos heredaron los privilegios de la cuenta del servicio.</p>
+<pre><code>EXEC xp_cmdshell 'whoami';</code></pre><pre><code>nt authority\system</code></pre>
+<p>Se confirmó ejecución de comandos como SYSTEM. No fue necesaria una escalada adicional desde un usuario limitado.</p>
+<h2>5. Flags y Alternate Data Streams</h2><p>Se localizaron <code>user.txt</code> en el escritorio de <code>contpaqi</code> y <code>root.txt</code> en el de <code>admin</code>. El flujo principal de <code>root.txt</code> mostraba únicamente un dibujo ASCII. La enumeración de flujos NTFS reveló otro llamado <code>HI</code>, de 35 bytes.</p>
+<pre><code>EXEC xp_cmdshell 'powershell -Command "Get-Item C:\Users\admin\Desktop\root.txt -Stream *"';
+EXEC xp_cmdshell 'powershell -Command "Get-Content -Path C:\Users\admin\Desktop\root.txt -Stream HI"';</code></pre>
+<p>Los <strong>Alternate Data Streams (ADS)</strong> permiten asociar varios flujos de datos a un archivo NTFS. La flag root estaba en <code>root.txt:HI</code>, no en su contenido principal. Se omite el valor de las flags en este write-up.</p>
+<h2>6. Impacto y mitigaciones</h2><p>La combinación de lectura SMB anónima, credenciales administrativas expuestas, SQL Server con privilegios elevados y ejecución de comandos habilitada permitió comprometer el sistema. Las medidas prioritarias son restringir permisos SMB, retirar secretos de archivos compartidos, rotar contraseñas, aplicar mínimo privilegio a las cuentas de SQL Server, limitar el acceso de red y deshabilitar <code>xp_cmdshell</code> cuando no sea necesario.</p>
+<h2>Conclusión</h2><p>La máquina muestra cómo un fallo básico de control de acceso puede encadenarse con una configuración insegura de servicios hasta obtener privilegios SYSTEM. El hallazgo final de ADS recuerda que el contenido visible de un archivo no siempre es todo lo que almacena NTFS.</p>
+<p><strong>Estado:</strong> completada en laboratorio autorizado. Contenido publicado con fines formativos.</p></main>
+<footer><strong>&lt;Franky<span>HE</span>/&gt;</strong><p>Hacking ético y aprendizaje práctico · FrankyHE</p></footer><script src="../assets/app.js"></script></body></html>

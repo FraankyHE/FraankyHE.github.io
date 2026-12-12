@@ -110,5 +110,18 @@
       "Linux"
     ],
     "file": "canyouhackme.html"
+  },
+  {
+    "name": "Accounting",
+    "os": "Windows",
+    "platform": "The Hackers Labs",
+    "difficulty": "easy",
+    "tags": [
+      "SMB",
+      "MSSQL",
+      "xp_cmdshell",
+      "NTFS ADS"
+    ],
+    "file": "accounting.html"
   }
 ]

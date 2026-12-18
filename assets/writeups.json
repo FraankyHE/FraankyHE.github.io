@@ -123,5 +123,19 @@
       "NTFS ADS"
     ],
     "file": "accounting.html"
+  },
+  {
+    "name": "Chimichurri",
+    "os": "Windows",
+    "platform": "The Hackers Labs",
+    "difficulty": "easy",
+    "tags": [
+      "Active Directory",
+      "Jenkins",
+      "CVE-2024-23897",
+      "WinRM",
+      "PetitPotato"
+    ],
+    "file": "chimichurri.html"
   }
 ]

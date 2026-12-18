@@ -24,10 +24,10 @@
 <p>Esta página cargaba el siguiente archivo JavaScript:</p>
 <pre><code>/javaScript/search.js</code></pre>
 <p>Al analizar su contenido apareció una condición:</p>
-<pre><code>searchTerm === &quot;fuerzabruta&quot;</code></pre>
+<pre><code>searchTerm === &quot;[CLAVE OMITIDA]&quot;</code></pre>
 <p>La aplicación también mostraba una referencia al usuario <strong>Hulk</strong>.</p>
 <blockquote>[!important] Hallazgo 01 — Exposición de información  </blockquote>
-<blockquote>El análisis de un archivo JavaScript público permitió relacionar el usuario <code>hulk</code> con la contraseña <code>fuerzabruta</code>.</blockquote>
+<blockquote>El análisis de un archivo JavaScript público permitió relacionar el usuario <code>hulk</code> con la contraseña <code>[CLAVE OMITIDA]</code>.</blockquote>
 <blockquote></blockquote>
 <blockquote><strong>Impacto:</strong> exposición de credenciales en recursos accesibles desde el navegador.</blockquote>
 <hr>
@@ -90,7 +90,7 @@ Password: [OMITIDA]
 
 HINT: it is in a range of 0-3000</code></pre>
 <p>La contraseña MySQL seguía el patrón:</p>
-<pre><code>fuerzabruta + combinación numérica</code></pre>
+<pre><code>[CLAVE OMITIDA] + combinación numérica</code></pre>
 <p><strong>Rango indicado:</strong> <code>0–3000</code></p>
 <hr>
 <h3>💥 05. Descubrimiento de la contraseña MySQL</h3>
@@ -99,7 +99,7 @@ HINT: it is in a range of 0-3000</code></pre>
 <p>Esto evitaba depender de las limitaciones de velocidad observadas al realizar pruebas remotas.</p>
 <h3>5.2. Automatización con Bash</h3>
 <pre><code>for i in $(seq -w 0 3000); do
-    pass=&quot;fuerzabruta${i}&quot;
+    pass=&quot;[CLAVE OMITIDA]${i}&quot;
 
     if mysql --connect-timeout=2 \
         -h 127.0.0.1 \
@@ -257,7 +257,7 @@ FROM nothing;</code></pre>
                 ▼
 ┌───────────────────────────────┐
 │  ENUMERACIÓN WEB              │
-│  JavaScript → fuerzabruta     │
+│  JavaScript → [CLAVE OMITIDA]     │
 └───────────────┬───────────────┘
                 │
                 ▼

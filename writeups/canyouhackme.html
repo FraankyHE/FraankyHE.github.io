@@ -1,4 +1,188 @@
-<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>CanYouHackMe | FrankyHE</title><link rel="stylesheet" href="../assets/style.css?v=5"></head><body><header class="topbar"><a class="brand" href="../">&lt;Franky<span>HE</span>/&gt;</a><a href="catalogo.html?nivel=easy">← Pan comido</a></header><main class="article"><a class="back" href="catalogo.html?nivel=easy">← Volver a Pan comido</a><p class="eyebrow">THE HACKERS LABS · LINUX · PAN COMIDO</p><h1>CanYouHackMe — Credenciales débiles y Docker</h1><p>Laboratorio autorizado de seguridad ofensiva. Este informe documenta la superficie expuesta, los hallazgos y el impacto confirmado.</p><h2>1. Reconocimiento</h2><p>SSH y HTTP.</p><p>La enumeración permite priorizar servicios según la información que exponen y comprobar hipótesis antes de atribuirles vulnerabilidades.</p><h2>2. Acceso inicial</h2><p>Un comentario JavaScript reveló un usuario candidato; las pruebas autorizadas confirmaron credenciales débiles.</p><p>Los comentarios del código cliente son accesibles a los visitantes. Una pista de usuario reduce el espacio de búsqueda de credenciales.</p><h2>3. Enumeración interna</h2><p>La cuenta juan pertenecía al grupo docker, cuya relación con el daemon implica una frontera de confianza sensible.</p><p>El acceso al daemon Docker convencional puede permitir operaciones con consecuencias administrativas sobre el anfitrión. La pertenencia al grupo requiere revisión específica.</p><h2>4. Privilegios e impacto</h2><p>Se verificó acceso a archivos protegidos del anfitrión desde un contenedor privilegiado, sin acreditar una shell root del anfitrión.</p><p>El acceso a archivos del anfitrión y una shell root del anfitrión son evidencias distintas. El informe conserva esa distinción.</p><h2>5. Validación técnica</h2><p>Comandos de referencia para comprobar identidad, grupos y permisos locales en un laboratorio Linux. No representan una transcripción de la sesión original.</p><pre><code>id
-whoami
-groups
-sudo -l</code></pre><h2>6. Mitigaciones</h2><p>Eliminar pistas sensibles, reforzar SSH, limitar acceso al daemon y valorar Docker rootless.</p><p>Desde una perspectiva defensiva, conviene verificar las correcciones mediante una nueva revisión de permisos, configuración y registros de autenticación y ejecución.</p><h2>Conclusión</h2><p>Credenciales débiles y Docker: el análisis relaciona la exposición inicial con los permisos efectivos y el alcance del compromiso. Se omiten contraseñas y valores de flags; las limitaciones de evidencia se indican en cada fase.</p><p><strong>Autor:</strong> FrankyHE · Laboratorio autorizado.</p></main><footer><strong>&lt;Franky<span>HE</span>/&gt;</strong><p>Hacking ético y aprendizaje práctico · FrankyHE</p></footer><script src="../assets/app.js"></script></body></html>
+<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="Writeup ampliado de CanYouHackMe en The Hackers Labs: reconocimiento, explotación, escalada, análisis y mitigaciones."><title>CanYouHackMe | FrankyHE</title><link rel="stylesheet" href="../assets/style.css?v=5"></head><body><header class="topbar"><a class="brand" href="../">&lt;Franky<span>HE</span>/&gt;</a><a href="catalogo.html?nivel=easy">← Pan comido</a></header><main class="article"><a class="back" href="catalogo.html?nivel=easy">← Volver a Pan comido</a><p class="eyebrow">THE HACKERS LABS · WRITEUP AMPLIADO · PAN COMIDO</p><h1>CanYouHackMe — Resolución explicada</h1><p>Documentación ampliada a partir del informe de laboratorio original. Los comandos, las observaciones y las explicaciones se presentan con fines formativos en un entorno autorizado. Las credenciales y los valores de las flags se han omitido deliberadamente.</p><h2>CanYouHackMe — Informe de repaso</h2>
+<blockquote>[!info] Objetivo de estudio  </blockquote>
+<blockquote>Comprender cómo pasamos de reconocer una máquina Linux a conseguir acceso como <code>juan</code> y aprovechar su pertenencia al grupo <code>docker</code> para acceder al sistema de archivos del anfitrión con privilegios de root. Este informe recoge los pasos exitosos y los hallazgos útiles, no todos los intentos descartados.</blockquote>
+<h3>1. Resumen del laboratorio</h3>
+<table><tr><th>Campo</th><th>Valor</th></tr><tr><td>Máquina</td><td>CanYouHackMe</td></tr><tr><td>Plataforma</td><td>TheHackersLabs (laboratorio autorizado)</td></tr><tr><td>IP objetivo</td><td><code>192.168.0.38</code></td></tr><tr><td>Dominio</td><td><code>canyouhackme.thl</code></td></tr><tr><td>IP atacante</td><td><code>192.168.0.34</code></td></tr><tr><td>Sistema identificado</td><td>Ubuntu / Linux</td></tr><tr><td>Servicios abiertos</td><td>SSH <code>22/tcp</code>, HTTP <code>80/tcp</code></td></tr><tr><td>Usuario obtenido</td><td><code>juan</code></td></tr><tr><td>Contraseña descubierta</td><td><code>[CREDENCIAL OMITIDA]</code></td></tr><tr><td>Vector de escalada</td><td>Usuario miembro del grupo <code>docker</code></td></tr><tr><td>Resultado</td><td>Acceso al directorio <code>/root</code> del anfitrión mediante montaje Docker; máquina reportada como completada</td></tr></table>
+<p><strong>Cadena de ataque:</strong> descubrimiento de IP → enumeración de puertos y web → pista en comentario JavaScript → autenticación SSH de <code>juan</code> → enumeración de grupos → acceso a Docker → montaje de <code>/</code> del anfitrión → acceso a <code>/root/root.txt</code>.</p>
+<h3>2. Descubrimiento del objetivo</h3>
+<p>En la red local de VMware utilizamos ARP para localizar los equipos:</p>
+<pre><code>arp-scan -I ens33 --localnet --ignoredups</code></pre>
+<ul>
+<li><code>-I ens33</code>: interfaz de red del atacante.</li>
+<li><code>--localnet</code>: escanea la subred conectada.</li>
+<li><code>--ignoredups</code>: evita mostrar respuestas ARP duplicadas.</li>
+</ul>
+<p>La máquina objetivo respondió con la IP <code>192.168.0.38</code> y una MAC de VMware (<code>00:0c:29:0f:54:40</code>). Se asoció el dominio <code>canyouhackme.thl</code> a esa IP en <code>/etc/hosts</code>, necesario para acceder correctamente al sitio virtual.</p>
+<blockquote>[!tip] Concepto: ARP  </blockquote>
+<blockquote>ARP permite averiguar la dirección MAC asociada a una IP dentro del mismo segmento de red. Es útil en laboratorios locales porque puede descubrir equipos aunque no respondan a ICMP.</blockquote>
+<h3>3. Enumeración de puertos y servicios</h3>
+<h3>Escaneo completo TCP</h3>
+<pre><code>nmap -p- --open -sS --min-rate 5000 -vvv -n -Pn 192.168.0.38 -oG allPorts</code></pre>
+<table><tr><th>Opción</th><th>Propósito</th></tr><tr><td><code>-p-</code></td><td>Examinar los 65.535 puertos TCP</td></tr><tr><td><code>--open</code></td><td>Mostrar puertos abiertos</td></tr><tr><td><code>-sS</code></td><td>Escaneo TCP SYN</td></tr><tr><td><code>--min-rate 5000</code></td><td>Solicitar una tasa mínima de envío de paquetes; puede sacrificar fiabilidad en redes lentas</td></tr><tr><td><code>-vvv</code></td><td>Mayor detalle de progreso</td></tr><tr><td><code>-n</code></td><td>No resolver nombres DNS</td></tr><tr><td><code>-Pn</code></td><td>Omitir descubrimiento previo de host</td></tr><tr><td><code>-oG allPorts</code></td><td>Guardar salida en formato grepable</td></tr></table>
+<p><strong>Resultado:</strong> <code>22/tcp</code> y <code>80/tcp</code>.</p>
+<h3>Identificación de versiones y scripts</h3>
+<pre><code>nmap -sCV -p22,80 192.168.0.38 -oN targeted</code></pre>
+<ul>
+<li><code>-sC</code>: scripts NSE predeterminados.</li>
+<li><code>-sV</code>: detección de versiones.</li>
+<li><code>-oN</code>: salida legible guardada en archivo.</li>
+</ul>
+<table><tr><th>Puerto</th><th>Servicio</th><th>Versión observada</th></tr><tr><td>22</td><td>SSH</td><td>OpenSSH 9.6p1 Ubuntu</td></tr><tr><td>80</td><td>HTTP</td><td>Apache 2.4.58 Ubuntu</td></tr></table>
+<p>HTTP redirigía al dominio <code>http://canyouhackme.thl</code>. En los datos de servicio apareció <code>172.17.0.2</code>, dirección compatible con una red Docker, pero <strong>eso por sí solo no demostraba la existencia de un contenedor ni una vulnerabilidad</strong>.</p>
+<h3>4. Enumeración web y pista relevante</h3>
+<p>Al consultar el HTML de la página principal, se encontró un sitio de estética [CREDENCIAL OMITIDA] y este comentario en JavaScript:</p>
+<pre><code>/* Hola juan, te he dejado un correo importate, cundo puedas, leelo */</code></pre>
+<h3>¿Qué significa <code>/<em> ... </em>/</code>?</h3>
+<p>Es un <strong>comentario de bloque</strong> en JavaScript. El navegador no ejecuta su contenido. Sin embargo, cualquier visitante que inspeccione el código fuente puede leerlo.</p>
+<p><strong>Información obtenida:</strong></p>
+<ul>
+<li><code>juan</code> era un nombre de usuario candidato.</li>
+<li>El texto hablaba de un correo, aunque no se verificó un servicio de correo.</li>
+<li>La estética [CREDENCIAL OMITIDA] de la web terminó siendo una pista temática para la contraseña <code>[CREDENCIAL OMITIDA]</code>.</li>
+</ul>
+<blockquote>[!important] Lección  </blockquote>
+<blockquote>Los comentarios HTML/JavaScript no son vulnerabilidades por sí mismos, pero pueden filtrar nombres de usuario, rutas, referencias internas o pistas sobre credenciales.</blockquote>
+<h3>Enumeración de contenido</h3>
+<p>Se utilizaron Gobuster y FFUF para comprobar la superficie web. Entre los hallazgos accesibles figuraba <code>index.html</code>; no se identificó un directorio adicional útil para la explotación. Se comprobó además que algunas respuestas <code>301</code> en enumeración de hosts virtuales eran redirecciones genéricas, no evidencia de subdominios reales.</p>
+<p><strong>Aprendizaje:</strong> una respuesta distinta de <code>404</code> no siempre equivale a un recurso interesante. Hay que validar códigos, tamaño, cabeceras y contenido.</p>
+<h3>5. Reconocimiento del servicio SSH</h3>
+<p>El servidor admitía los mecanismos <code>publickey</code> y <code>password</code>.</p>
+<pre><code>ssh -v -o PreferredAuthentications=none juan@192.168.0.38</code></pre>
+<p>El resultado incluía:</p>
+<pre><code>Authentications that can continue: publickey,password</code></pre>
+<p>Este dato <strong>no confirma que <code>juan</code> exista</strong>: muchos servidores SSH ofrecen la misma respuesta para usuarios válidos e inválidos.</p>
+<p>Se examinó también el servicio mediante scripts NSE:</p>
+<pre><code>nmap -p 22 --script ssh-auth-methods,ssh2-enum-algos,ssh-hostkey 192.168.0.38</code></pre>
+<p>La enumeración mostró algoritmos habituales y no proporcionó una vía directa de acceso. La entrada viable fue la autenticación con credenciales.</p>
+<h3>6. Acceso inicial: Hydra contra SSH</h3>
+<p>Se probó el usuario candidato <code>juan</code> con el diccionario RockYou, <strong>únicamente contra la máquina del laboratorio</strong>:</p>
+<pre><code>hydra -l juan \
+  -P /usr/share/wordlists/rockyou.txt \
+  -t 4 \
+  -f \
+  192.168.0.38 ssh</code></pre>
+<table><tr><th>Parámetro</th><th>Explicación</th></tr><tr><td><code>-l juan</code></td><td>Usuario único a probar</td></tr><tr><td><code>-P ...</code></td><td>Archivo con contraseñas candidatas</td></tr><tr><td><code>-t 4</code></td><td>Hasta cuatro tareas concurrentes</td></tr><tr><td><code>-f</code></td><td>Detenerse cuando se encuentre una credencial válida</td></tr><tr><td><code>ssh</code></td><td>Módulo/protocolo de autenticación</td></tr></table>
+<p><strong>Credencial obtenida:</strong> <code>[CREDENCIAL OMITIDA]</code>.</p>
+<blockquote>[!tip] Sobre <code>-V</code>  </blockquote>
+<blockquote>La opción <code>-V</code> imprime cada intento, lo que genera mucho ruido. Eliminarla reduce la salida de terminal, aunque no acelera sustancialmente la autenticación SSH. Un diccionario enorme puede requerir mucho tiempo y producir bloqueos o limitaciones de tasa.</blockquote>
+<h3>Conexión</h3>
+<pre><code>ssh juan@192.168.0.38</code></pre>
+<p>Introduciendo la contraseña <code>[CREDENCIAL OMITIDA]</code> se obtuvo una shell como <code>juan</code>.</p>
+<h3>Flag de usuario</h3>
+<p>Valor comunicado durante la resolución:</p>
+<pre><code>[FLAG OMITIDA]</code></pre>
+<p><strong>Nota de precisión:</strong> el valor se compartió durante el laboratorio, pero la conversación no muestra el comando exacto con el que se leyó originalmente ni su ruta. No se inventa una ubicación.</p>
+<h3>7. Enumeración local tras el acceso</h3>
+<p>Los primeros comandos fueron:</p>
+<pre><code>whoami
+id
+pwd
+sudo -l</code></pre>
+<p>Resultado relevante:</p>
+<pre><code>juan
+uid=1001(juan) gid=1001(juan) groups=1001(juan),100(users),1002(docker)
+/home/juan
+Sorry, user juan may not run sudo on TheHackersLabs-CanYouHackMe.</code></pre>
+<h3>Interpretación</h3>
+<ul>
+<li><code>whoami</code>: confirma la identidad efectiva de la sesión.</li>
+<li><code>id</code>: muestra UID, GID y grupos suplementarios.</li>
+<li><code>pwd</code>: indica el directorio de trabajo.</li>
+<li><code>sudo -l</code>: enumera permisos delegados mediante sudo.</li>
+</ul>
+<p><strong>El dato decisivo fue <code>docker</code>.</strong> Que <code>sudo -l</code> no permita ejecutar comandos como root <strong>no significa que no existan otras vías de escalada</strong>.</p>
+<blockquote>[!danger] Concepto clave: grupo <code>docker</code>  </blockquote>
+<blockquote>En instalaciones habituales con un demonio Docker privilegiado, pertenecer al grupo <code>docker</code> puede otorgar capacidades equivalentes a root, porque el usuario puede pedir al demonio que cree contenedores con montajes del sistema anfitrión. La explotación concreta depende de la configuración de Docker, los permisos y las restricciones del host.</blockquote>
+<h3>8. Verificación de acceso a Docker</h3>
+<p>Primero se listaron los contenedores:</p>
+<pre><code>docker ps -a</code></pre>
+<p>Resultado observado:</p>
+<pre><code>CONTAINER ID   IMAGE    COMMAND    STATUS                  NAMES
+4076e34c40b1   alpine   &quot;/bin/sh&quot;  Exited (0) 2 years ago   thirsty_agnesi</code></pre>
+<p>Después se comprobaron las imágenes disponibles:</p>
+<pre><code>docker images</code></pre>
+<p>Imagen disponible:</p>
+<pre><code>alpine:latest</code></pre>
+<p><strong>Por qué importaba:</strong> el usuario podía consultar el demonio Docker sin <code>sudo</code>, y existía una imagen local con la que crear un contenedor. No era necesario descargar otra imagen.</p>
+<h3>9. Escalada mediante montaje del anfitrión</h3>
+<h3>Crear un contenedor con el directorio raíz montado</h3>
+<pre><code>docker run --rm -it -v /:/mnt/host alpine:latest /bin/sh</code></pre>
+<table><tr><th>Elemento</th><th>Función</th></tr><tr><td><code>docker run</code></td><td>Crear y ejecutar un contenedor</td></tr><tr><td><code>--rm</code></td><td>Eliminar el contenedor al terminar</td></tr><tr><td><code>-it</code></td><td>Terminal interactiva</td></tr><tr><td><code>-v /:/mnt/host</code></td><td>Montar la raíz <code>/</code> del <strong>anfitrión</strong> en <code>/mnt/host</code> dentro del contenedor</td></tr><tr><td><code>alpine:latest</code></td><td>Imagen local usada</td></tr><tr><td><code>/bin/sh</code></td><td>Shell del contenedor</td></tr></table>
+<p>Se obtuvo el prompt de Alpine:</p>
+<pre><code>/ #</code></pre>
+<h3>Comprobar la identidad</h3>
+<pre><code>id</code></pre>
+<p>Resultado:</p>
+<pre><code>uid=0(root) gid=0(root)</code></pre>
+<p>Esto demuestra que la shell del <strong>contenedor</strong> corre como root. <strong>No implica por sí solo que se haya abierto una shell root en el anfitrión.</strong></p>
+<h3>Acceder a archivos del anfitrión</h3>
+<pre><code>ls -la /mnt/host/root</code></pre>
+<p>La salida mostró el directorio <code>/root</code> del anfitrión, incluido:</p>
+<pre><code>-rw-r--r-- 1 root root 33 Sep 8 2024 root.txt</code></pre>
+<p>El comando para leerlo desde el contenedor es:</p>
+<pre><code>cat /mnt/host/root/root.txt</code></pre>
+<p><strong>Resultado demostrado en la conversación:</strong> el contenedor pudo listar el directorio <code>/root</code> del anfitrión y localizar <code>root.txt</code>. El usuario confirmó después que había completado la máquina, pero el <strong>contenido de la flag root no se compartió</strong>. Por tanto, no se reproduce un valor inventado.</p>
+<h3>Diferencia entre dos directorios <code>root</code></h3>
+<pre><code>/root                 → /root del contenedor Alpine
+/mnt/host/root        → /root del sistema anfitrión</code></pre>
+<p>Al ejecutar <code>cd root</code> desde <code>/</code>, se accedía al directorio del contenedor. Por eso <code>cat root.txt</code> allí no encontró el archivo. Era necesario utilizar la ruta completa <code>/mnt/host/root/root.txt</code>.</p>
+<h3>10. ¿Cuál fue realmente la vulnerabilidad?</h3>
+<p><strong>Configuración insegura de permisos:</strong> un usuario de bajo privilegio (<code>juan</code>) podía controlar el demonio Docker mediante su pertenencia al grupo <code>docker</code>.</p>
+<p><strong>Impacto observado:</strong> acceso a archivos del sistema anfitrión normalmente protegidos frente a usuarios sin privilegios.</p>
+<p><strong>Cadena causal:</strong></p>
+<pre><code>juan (sin sudo)
+   │
+   ├── pertenece al grupo docker
+   │
+   ├── puede comunicarse con el demonio Docker
+   │
+   ├── crea contenedor Alpine con -v /:/mnt/host
+   │
+   ├── root dentro del contenedor
+   │
+   └── accede a /mnt/host/root/root.txt</code></pre>
+<p><strong>Mitigaciones en sistemas reales:</strong> limitar estrictamente la pertenencia al grupo <code>docker</code>; valorar Docker rootless y controles de acceso adecuados; no conceder acceso al socket Docker a usuarios no confiables; aplicar restricciones a montajes y ejecución privilegiada según el entorno.</p>
+<h3>11. Lo que debo recordar para futuras máquinas</h3>
+<ul>
+<li>[ ] Hacer reconocimiento de puertos antes de decidir un vector.</li>
+<li>[ ] Revisar el código fuente HTML y JavaScript, incluidos comentarios.</li>
+<li>[ ] Validar los resultados de herramientas de fuerza bruta web; evitar falsos positivos por redirecciones.</li>
+<li>[ ] Distinguir entre <strong>usuario candidato</strong> y <strong>usuario confirmado</strong>.</li>
+<li>[ ] Tras conseguir una shell, ejecutar <code>whoami</code>, <code>id</code>, <code>pwd</code> y <code>sudo -l</code>.</li>
+<li>[ ] Examinar <strong>todos</strong> los grupos de <code>id</code>, no solo los permisos <code>sudo</code>.</li>
+<li>[ ] Si aparece <code>docker</code>, comprobar si el usuario puede consultar el demonio y crear contenedores.</li>
+<li>[ ] Entender la diferencia entre root del contenedor y root del anfitrión.</li>
+<li>[ ] Identificar correctamente los puntos de montaje antes de buscar archivos.</li>
+</ul>
+<h3>12. Preguntas de repaso (sin mirar las respuestas)</h3>
+<ul>
+<li>¿Por qué una respuesta HTTP <code>301</code> no prueba que exista un subdominio?</li>
+<li>¿Qué diferencia existe entre <code>-l</code> y <code>-L</code> en Hydra?</li>
+<li>¿Por qué <code>PreferredAuthentications=none</code> no verifica la existencia de <code>juan</code>?</li>
+<li>¿Qué información adicional aporta <code>id</code> respecto a <code>whoami</code>?</li>
+<li>¿Por qué pertenecer al grupo <code>docker</code> puede ser tan peligroso como disponer de sudo?</li>
+<li>¿Qué hace exactamente <code>-v /:/mnt/host</code>?</li>
+<li>¿Por qué <code>uid=0</code> dentro de un contenedor no demuestra que tengamos una shell root en el anfitrión?</li>
+<li>¿Por qué falló <code>cat root.txt</code> cuando estábamos en <code>/root</code> del contenedor?</li>
+<li>¿Qué diferencia hay entre una pista encontrada en el código fuente y una vulnerabilidad explotable?</li>
+<li>¿Qué pasos de esta máquina podrías decidir por tu cuenta en la siguiente?</li>
+</ul>
+<p>&lt;details&gt; &lt;summary&gt;Respuestas para autocorrección&lt;/summary&gt;</p>
+<ul>
+<li>Puede ser una redirección genérica que también responda a nombres inventados.</li>
+<li><code>-l</code> recibe un usuario; <code>-L</code> recibe un archivo de usuarios.</li>
+<li>El servidor puede anunciar los mismos métodos para usuarios válidos e inválidos.</li>
+<li><code>id</code> muestra UID, GID y grupos suplementarios.</li>
+<li>El demonio puede operar con privilegios elevados y aceptar montajes del anfitrión.</li>
+<li>Monta la raíz del host en <code>/mnt/host</code> dentro del contenedor.</li>
+<li>Los contextos de ejecución son distintos; hay que verificar el impacto sobre el host.</li>
+<li>El archivo estaba en <code>/mnt/host/root/root.txt</code>, no en <code>/root/root.txt</code> del contenedor.</li>
+<li>Una pista orienta la investigación; una vulnerabilidad requiere un fallo o configuración explotable verificable.</li>
+<li>Respuesta personal: justificar las decisiones antes de consultar una pista.</li>
+</ul>
+<p>&lt;/details&gt;</p>
+<h3>13. Autoevaluación y objetivo de mejora</h3>
+<p><strong>Fortalezas demostradas:</strong> reconocimiento inicial, uso de Nmap, Gobuster y FFUF, autenticación SSH, manejo de shell y persistencia en la investigación.</p>
+<p><strong>Prioridad de mejora:</strong> reconocer <strong>sin ayuda</strong> las implicaciones de los grupos de Linux y elegir la siguiente comprobación basándose en una hipótesis técnica, no solo en una herramienta disponible.</p>
+<blockquote>[!success] Objetivo para la próxima máquina  </blockquote>
+<blockquote>Antes de pedir el siguiente comando, formular tres cosas: <strong>qué he observado</strong>, <strong>qué hipótesis tengo</strong> y <strong>qué prueba mínima la confirma o descarta</strong>.</blockquote><h2>Aprendizajes y defensa</h2><p>El reconocimiento sirve para formular hipótesis, no para asumir vulnerabilidades por el mero hecho de encontrar un servicio. Cada salto de privilegios debe validarse con evidencias y contextualizarse. Las mitigaciones deben corregir la causa raíz: exposición de información, uso inseguro de intérpretes, permisos excesivos o ejecución privilegiada de contenido modificable.</p><p><strong>Estado:</strong> máquina resuelta en laboratorio autorizado. Informe ampliado sobre las notas originales.</p></main><footer><strong>&lt;Franky<span>HE</span>/&gt;</strong><p>Hacking ético y aprendizaje práctico · FrankyHE</p></footer><script src="../assets/app.js"></script></body></html>

@@ -1,4 +1,200 @@
-<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Cachopo | FrankyHE</title><link rel="stylesheet" href="../assets/style.css?v=5"></head><body><header class="topbar"><a class="brand" href="../">&lt;Franky<span>HE</span>/&gt;</a><a href="catalogo.html?nivel=easy">← Pan comido</a></header><main class="article"><a class="back" href="catalogo.html?nivel=easy">← Volver a Pan comido</a><p class="eyebrow">THE HACKERS LABS · LINUX · PAN COMIDO</p><h1>Cachopo — Esteganografía y sudo</h1><p>Laboratorio autorizado de seguridad ofensiva. Este informe documenta la superficie expuesta, los hallazgos y el impacto confirmado.</p><h2>1. Reconocimiento</h2><p>SSH y HTTP.</p><p>La enumeración permite priorizar servicios según la información que exponen y comprobar hipótesis antes de atribuirles vulnerabilidades.</p><h2>2. Acceso inicial</h2><p>Stegseek reveló información oculta en una imagen que condujo a un documento Office cifrado.</p><p>La esteganografía oculta la existencia de información; el cifrado protege su contenido. Ambas técnicas dependen de la protección efectiva del secreto.</p><h2>3. Enumeración interna</h2><p>El análisis del documento y pruebas de autenticación permitieron acceder como carlos.</p><p>El hallazgo de información en un recurso web puede facilitar el acceso a otros servicios si las credenciales se relacionan o reutilizan.</p><h2>4. Privilegios e impacto</h2><p>Una regla sudo sobre crash y su paginador asociado permitieron alcanzar UID 0, verificado mediante id.</p><p>Las herramientas de diagnóstico y sus paginadores pueden ofrecer funciones interactivas incompatibles con una delegación limitada de privilegios.</p><h2>5. Validación técnica</h2><p>Comandos de referencia para comprobar identidad, grupos y permisos locales en un laboratorio Linux. No representan una transcripción de la sesión original.</p><pre><code>id
-whoami
-groups
-sudo -l</code></pre><h2>6. Mitigaciones</h2><p>Revisar recursos publicados, proteger documentos con secretos robustos y limitar herramientas interactivas privilegiadas.</p><p>Desde una perspectiva defensiva, conviene verificar las correcciones mediante una nueva revisión de permisos, configuración y registros de autenticación y ejecución.</p><h2>Conclusión</h2><p>Esteganografía y sudo: el análisis relaciona la exposición inicial con los permisos efectivos y el alcance del compromiso. Se omiten contraseñas y valores de flags; las limitaciones de evidencia se indican en cada fase.</p><p><strong>Autor:</strong> FrankyHE · Laboratorio autorizado.</p></main><footer><strong>&lt;Franky<span>HE</span>/&gt;</strong><p>Hacking ético y aprendizaje práctico · FrankyHE</p></footer><script src="../assets/app.js"></script></body></html>
+<!doctype html><html lang="es"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="description" content="Writeup ampliado de Cachopo en The Hackers Labs: reconocimiento, explotación, escalada, análisis y mitigaciones."><title>Cachopo | FrankyHE</title><link rel="stylesheet" href="../assets/style.css?v=5"></head><body><header class="topbar"><a class="brand" href="../">&lt;Franky<span>HE</span>/&gt;</a><a href="catalogo.html?nivel=easy">← Pan comido</a></header><main class="article"><a class="back" href="catalogo.html?nivel=easy">← Volver a Pan comido</a><p class="eyebrow">THE HACKERS LABS · WRITEUP AMPLIADO · PAN COMIDO</p><h1>Cachopo — Resolución explicada</h1><p>Documentación ampliada a partir del informe de laboratorio original. Los comandos, las observaciones y las explicaciones se presentan con fines formativos en un entorno autorizado. Las credenciales y los valores de las flags se han omitido deliberadamente.</p><h2>CACHOPO — Informe de repaso personal</h2>
+<blockquote><strong>Objetivo:</strong> entender la lógica del ataque, no memorizar una lista de comandos. Máquina de laboratorio The Hackers Labs. Dirección: <code>192.168.0.35</code>; dominio: <code>cachopo.thl</code>.</blockquote>
+<blockquote></blockquote>
+<blockquote><strong>Resultado:</strong> acceso como <code>carlos</code>, escalada a <code>root</code> y obtención de las dos flags.</blockquote>
+<h3>1. Mapa mental: cómo se encadenó todo</h3>
+<pre><code>Reconocimiento de puertos (22 SSH, 80 HTTP)
+   ↓
+Página web aparentemente estática
+   ↓
+Imagen cachopo.jpg → esteganografía
+   ↓
+Contraseña de extracción: [CREDENCIAL OMITIDA]
+   ↓
+Mensaje oculto: «el directorio es mycachopo»
+   ↓
+/mycachopo/ → archivo Cocineros cifrado
+   ↓
+Hash del documento + ataque de diccionario
+   ↓
+Contraseña del documento: [OMITIDA]
+   ↓
+Documento descifrado → Sofia, Carlos, Luis
+   ↓
+Ataque de diccionario a SSH → [CREDENCIAL OMITIDA]
+   ↓
+Enumeración local → sudo -l permite /usr/bin/crash
+   ↓
+Ayuda de crash abierta como root → paginador → !sh
+   ↓
+Consola root → flags</code></pre>
+<p><strong>Idea esencial:</strong> no encontramos una vulnerabilidad que lo hiciera todo. Cada pista nos dio el dato necesario para avanzar a la siguiente fase.</p>
+<h3>2. Reconocimiento: entender qué expone la máquina</h3>
+<p>El primer paso de un pentest es averiguar qué servicios están accesibles. Un puerto abierto no es una vulnerabilidad por sí mismo: es una <strong>superficie de ataque</strong> que debemos investigar.</p>
+<pre><code>nmap -sC -sV -p- 192.168.0.35</code></pre>
+<ul>
+<li><code>-p-</code>: examina todos los puertos TCP, no solo los habituales.</li>
+<li><code>-sV</code>: intenta identificar versiones de los servicios.</li>
+<li><code>-sC</code>: ejecuta scripts de reconocimiento predeterminados.</li>
+</ul>
+<p><strong>Resultado relevante:</strong> puerto <code>22</code> con OpenSSH 9.2p1 (Debian) y puerto <code>80</code> con Apache 2.4.61 (Debian).</p>
+<p><strong>Cómo interpretarlo:</strong> SSH puede convertirse en una vía de acceso si descubrimos un usuario y una contraseña válidos. HTTP nos permite buscar páginas, recursos, archivos y pistas. No asumimos que una versión identificada sea explotable sin evidencia.</p>
+<p>La web redirigía al nombre <code>cachopo.thl</code>. En un laboratorio, si el nombre no resuelve, podemos asociarlo a la IP en <code>/etc/hosts</code>:</p>
+<pre><code>sudo sh -c 'echo &quot;192.168.0.35 cachopo.thl&quot; &gt;&gt; /etc/hosts'</code></pre>
+<p><strong>Concepto — resolución de nombres:</strong> el navegador necesita convertir <code>cachopo.thl</code> en una IP. <code>/etc/hosts</code> proporciona una asociación local; no crea ni modifica un DNS público.</p>
+<h3>3. Enumeración web: buscar sin perder el objetivo</h3>
+<p>La página principal era prácticamente estática. En su contenido destacaba una imagen llamada <code>cachopo.jpg</code>.</p>
+<p>Se revisaron directorios con Gobuster y se identificaron <code>/index.html</code> y <code>/html/</code>, pero no apareció una ruta que explicara por sí sola cómo entrar. También se probaron nombres de host virtuales sin obtener una pista válida.</p>
+<p><strong>Concepto — enumeración de directorios:</strong> herramientas como Gobuster solicitan muchas rutas posibles y comparan las respuestas del servidor. Una respuesta <code>200</code>, <code>301</code> o <code>403</code> puede justificar una revisión; una lista extensa de intentos fallidos no es progreso automáticamente.</p>
+<p><strong>Lección personal:</strong> cuando una web es muy simple y contiene un archivo llamativo, merece la pena inspeccionar <strong>ese archivo</strong> antes de aumentar indefinidamente el tamaño del diccionario. En CACHOPO, la pista no estaba en una URL adivinada, sino dentro de la imagen.</p>
+<h3>4. Esteganografía: información oculta dentro de una imagen</h3>
+<p><strong>Esteganografía</strong> significa ocultar información dentro de otro soporte, como una fotografía. Es distinta del cifrado:</p>
+<ul>
+<li><strong>Cifrado:</strong> transforma el contenido para que no se entienda sin la clave.</li>
+<li><strong>Esteganografía:</strong> intenta ocultar incluso la existencia del contenido.</li>
+</ul>
+<p>Una imagen JPEG puede visualizarse normalmente y, al mismo tiempo, transportar datos ocultos.</p>
+<p>Se analizó <code>cachopo.jpg</code> con <strong>Stegseek</strong>, una herramienta que prueba contraseñas para extraer información oculta mediante formatos compatibles con Steghide:</p>
+<pre><code>stegseek cachopo.jpg /usr/share/wordlists/rockyou.txt</code></pre>
+<p><strong>Qué hace cada parte:</strong></p>
+<ul>
+<li><code>cachopo.jpg</code>: archivo que queremos analizar.</li>
+<li><code>rockyou.txt</code>: diccionario de contraseñas candidatas.</li>
+<li><code>stegseek</code>: prueba esas contraseñas hasta hallar una que permita extraer el contenido.</li>
+</ul>
+<p><strong>Resultado real:</strong></p>
+<pre><code>Found passphrase: [OMITIDA]
+Original filename: &quot;directorio.txt&quot;
+Extracting to &quot;cachopo.jpg.out&quot;</code></pre>
+<p>El contenido extraído era:</p>
+<pre><code>el directorio es mycachopo</code></pre>
+<p><strong>Interpretación:</strong> <code>[CREDENCIAL OMITIDA]</code> era la clave del contenido oculto, <strong>no</strong> necesariamente la contraseña de un usuario del sistema. El mensaje indicaba una ruta web: <code>/mycachopo/</code>.</p>
+<p><strong>Qué debes recordar:</strong> las contraseñas y los nombres hallados en una fase son <strong>hipótesis para la siguiente</strong>, no credenciales universales.</p>
+<h3>5. Directorio oculto y documento protegido</h3>
+<p>Se visitó:</p>
+<pre><code>curl http://cachopo.thl/mycachopo/</code></pre>
+<p>La respuesta mostraba un listado de directorio de Apache con un archivo llamado <code>Cocineros</code>.</p>
+<pre><code>curl -s http://cachopo.thl/mycachopo/Cocineros -o Cocineros
+file Cocineros</code></pre>
+<p>La herramienta <code>file</code> devolvió:</p>
+<pre><code>CDFV2 Encrypted</code></pre>
+<p><strong>Concepto — identificar el formato real:</strong> el nombre de un archivo puede no tener extensión. <code>file</code> inspecciona su contenido y sus firmas, en vez de fiarse de cómo se llama. Aquí reveló un contenedor de documento de Office cifrado.</p>
+<h3>5.1. Extraer un hash para John the Ripper</h3>
+<pre><code>python3 /usr/share/john/office2john.py Cocineros &gt; hash_cocineros.txt
+john --wordlist=/usr/share/wordlists/rockyou.txt hash_cocineros.txt</code></pre>
+<p><strong>Qué sucede:</strong> <code>office2john.py</code> extrae del documento la información necesaria para que John pruebe contraseñas <strong>sin intentar abrir manualmente el archivo en cada intento</strong>. John calcula y compara candidatos de forma automatizada.</p>
+<p><strong>Resultado:</strong> la contraseña del documento era <strong><code>[CREDENCIAL OMITIDA]</code></strong>.</p>
+<p><strong>Concepto — ataque de diccionario:</strong> no significa descifrar matemáticamente el algoritmo. Significa probar contraseñas candidatas hasta encontrar una que coincida. Su éxito depende de que la contraseña aparezca en el diccionario o pueda generarse con las reglas usadas.</p>
+<h3>5.2. Descifrar y leer el documento</h3>
+<p>Se utilizó <code>msoffcrypto-tool</code>:</p>
+<pre><code>msoffcrypto-tool -p '[CREDENCIAL OMITIDA]' Cocineros Cocineros_descifrado
+mv Cocineros_descifrado Cocineros.docx
+unzip -p Cocineros.docx word/document.xml | sed 's/&lt;\/w:p&gt;/\n/g; s/&lt;[^&gt;]*&gt;//g'</code></pre>
+<p><strong>Por qué funciona:</strong> un archivo <code>.docx</code> moderno es esencialmente un paquete ZIP con documentos XML en su interior. Una vez descifrado, <code>word/document.xml</code> contiene el texto principal. El comando <code>sed</code> elimina etiquetas para facilitar su lectura; no es un conversor universal de Word, pero aquí fue suficiente.</p>
+<p><strong>Contenido encontrado:</strong></p>
+<pre><code>Sofia
+Carlos
+Luis</code></pre>
+<p><strong>Interpretación:</strong> eran candidatos a nombres de usuario. Todavía no sabíamos cuáles existían realmente en Linux ni cuáles tenían acceso por SSH.</p>
+<h3>6. Acceso SSH: de una lista de nombres a una cuenta válida</h3>
+<p><strong>SSH</strong> permite iniciar una sesión remota cifrada. Para entrar mediante contraseña se necesita, como mínimo, un usuario válido y una contraseña correcta, además de que el servidor permita ese método de autenticación.</p>
+<p>A partir del documento se prepararon variantes de los nombres (<code>Sofia</code>, <code>Carlos</code>, <code>Luis</code> y sus versiones en minúsculas). Se empleó <strong>Hydra</strong> para probar un diccionario acotado de contraseñas frente a SSH:</p>
+<pre><code>head -n 1000 /usr/share/wordlists/rockyou.txt &gt; top1000.txt
+hydra -L usuarios.txt -P top1000.txt ssh://192.168.0.35 -t 4 -f -o resultado_hydra.txt</code></pre>
+<ul>
+<li><code>-L usuarios.txt</code>: archivo con nombres de usuario candidatos.</li>
+<li><code>-P top1000.txt</code>: archivo con contraseñas candidatas.</li>
+<li><code>ssh://...</code>: servicio contra el que se prueban.</li>
+<li><code>-t 4</code>: cuatro tareas concurrentes.</li>
+<li><code>-f</code>: detenerse al encontrar una combinación válida.</li>
+<li><code>-o</code>: guardar los resultados.</li>
+</ul>
+<p><strong>Credenciales confirmadas:</strong></p>
+<pre><code>Usuario: carlos
+Contraseña: [OMITIDA]</code></pre>
+<p>Acceso:</p>
+<pre><code>ssh carlos@192.168.0.35</code></pre>
+<p><strong>Lección personal:</strong> la cadena de pistas no reveló directamente <code>[CREDENCIAL OMITIDA]</code>. Primero obtuvimos nombres de usuario y después comprobamos credenciales mediante un ataque de diccionario en el entorno autorizado del laboratorio.</p>
+<p><strong>Precaución para el mundo real:</strong> las pruebas de contraseñas pueden provocar bloqueos de cuentas, alertas o degradación del servicio. Solo deben realizarse dentro del alcance y límites autorizados.</p>
+<h3>7. Enumeración interna: qué puedo hacer siendo carlos</h3>
+<p>Una vez dentro, la pregunta cambia. Ya no buscamos entrar: buscamos <strong>qué permisos tiene nuestra cuenta</strong> y si alguna configuración permite ejecutar acciones con privilegios superiores.</p>
+<pre><code>id
+sudo -l</code></pre>
+<p><code>id</code> mostró:</p>
+<pre><code>uid=1001(carlos) gid=1001(carlos) grupos=1001(carlos),100(users)</code></pre>
+<p><strong>Concepto — UID:</strong> Linux identifica internamente a los usuarios mediante números. <code>root</code> tiene UID <code>0</code>. <code>carlos</code> tenía UID <code>1001</code>, así que no era administrador.</p>
+<p><code>sudo -l</code> mostró:</p>
+<pre><code>(ALL) NOPASSWD: /usr/bin/crash</code></pre>
+<p><strong>Interpretación precisa:</strong></p>
+<ul>
+<li><code>(ALL)</code>: el comando permitido puede ejecutarse como otros usuarios, incluido root, según esa regla.</li>
+<li><code>NOPASSWD</code>: no exige la contraseña de <code>carlos</code> para esa ejecución.</li>
+<li><code>/usr/bin/crash</code>: <strong>solo ese ejecutable</strong> está autorizado por la regla; no significa que <code>sudo /bin/bash</code> vaya a funcionar.</li>
+</ul>
+<p><strong>Concepto — principio de mínimo privilegio:</strong> una cuenta debería recibir únicamente los permisos necesarios. Permitir un programa complejo con capacidades de escape a comandos puede equivaler, indirectamente, a permitir una shell de root.</p>
+<h3>8. Escalada de privilegios: el detalle decisivo de crash</h3>
+<p><code>crash</code> es una herramienta de análisis y depuración del kernel de Linux. Su uso habitual requiere información adecuada sobre el kernel, y en esta máquina su arranque normal fallaba:</p>
+<pre><code>crash: cannot find booted kernel -- please enter namelist argument</code></pre>
+<p>Se encontraron imágenes comprimidas en <code>/boot/</code>, pero pasar <code>vmlinuz</code> directamente produjo:</p>
+<pre><code>not a supported file format</code></pre>
+<p><strong>Diferencia importante:</strong> <code>vmlinuz</code> es una imagen comprimida del kernel para el arranque; <code>vmlinux</code> suele referirse a una imagen ELF sin comprimir, potencialmente con símbolos útiles para depuración. No son intercambiables simplemente cambiando el nombre.</p>
+<h3>8.1. La vía que sí funcionó</h3>
+<p>En lugar de iniciar el depurador, se invocó <strong>su ayuda</strong> con los privilegios autorizados:</p>
+<pre><code>sudo /usr/bin/crash -h</code></pre>
+<p>Apareció:</p>
+<pre><code>WARNING: terminal is not fully functional
+Press RETURN to continue</code></pre>
+<p>Al continuar, la ayuda se mostró mediante un <strong>paginador</strong>. Un paginador es un programa que permite leer textos largos por pantallas. Algunos ofrecen funciones para lanzar comandos del sistema.</p>
+<p>Dentro del paginador se escribió:</p>
+<pre><code>!sh</code></pre>
+<p>Se abrió una shell, y la comprobación fue:</p>
+<pre><code>id</code></pre>
+<p>Resultado:</p>
+<pre><code>uid=0(root) gid=0(root) grupos=0(root)</code></pre>
+<p><strong>¿Por qué funcionó?</strong> El programa de ayuda se ejecutó con privilegios elevados por <code>sudo</code>. El paginador heredó ese contexto y permitió un escape a una shell mediante <code>!sh</code>. Esa shell se inició como root.</p>
+<p><strong>Punto clave:</strong> no explotamos un fallo del kernel ni conseguimos que <code>crash</code> analizara memoria. La escalada se produjo por la <strong>combinación de una regla <code>sudo</code> demasiado permisiva y una funcionalidad de escape del paginador</strong>.</p>
+<h3>8.2. Cómo reconocer esta familia de problemas en otras máquinas</h3>
+<p>Cuando <code>sudo -l</code> permita ejecutar una herramienta concreta, pregúntate:</p>
+<ul>
+<li>¿Puede abrir un editor, paginador o intérprete?</li>
+<li>¿Puede ejecutar comandos externos o cargar plugins?</li>
+<li>¿Puede leer o escribir archivos arbitrarios?</li>
+<li>¿La herramienta invoca otros programas conservando los privilegios?</li>
+</ul>
+<p>No todos los paginadores ni todas las configuraciones permiten <code>!sh</code>. Hay que verificar el comportamiento real y comprobar siempre el UID final con <code>id</code>.</p>
+<h3>9. Flags y verificación final</h3>
+<p><strong>Flag de usuario</strong> (<code>/home/carlos/user.txt</code>):</p>
+<pre><code>[FLAG OMITIDA]</code></pre>
+<p><strong>Flag de root</strong> (<code>/root/root.txt</code>):</p>
+<pre><code>[FLAG OMITIDA]</code></pre>
+<p>La comprobación determinante de la escalada no es el símbolo <code>#</code> del prompt, sino la salida de <code>id</code> con <code>uid=0(root)</code>.</p>
+<h3>10. Errores útiles y aprendizajes</h3>
+<ul>
+<li><strong>Buscar directorios durante demasiado tiempo:</strong> el número de peticiones no equivale a calidad de enumeración. La imagen visible era la pista principal.</li>
+<li><strong>Confundir claves:</strong> <code>[CREDENCIAL OMITIDA]</code> abría la esteganografía; <code>[CREDENCIAL OMITIDA]</code> descifraba el documento; <code>[CREDENCIAL OMITIDA]</code> autenticaba a <code>carlos</code>. Cada una cumplía una función distinta.</li>
+<li><strong>Intentar <code>sudo /bin/bash</code>:</strong> una regla que autoriza <code>/usr/bin/crash</code> no autoriza automáticamente cualquier binario.</li>
+<li><strong>Insistir con <code>vmlinuz</code>:</strong> <code>crash</code> necesitaba otro formato. La ayuda del propio programa ofreció una ruta más directa.</li>
+<li><strong>Dar por hecho que una shell es root:</strong> hay que ejecutar <code>id</code> y comprobar el UID.</li>
+</ul>
+<h3>11. Glosario de conceptos para estudiar</h3>
+<table><tr><th>Concepto</th><th>Qué significa aquí</th></tr><tr><td>Superficie de ataque</td><td>Servicios accesibles que podemos investigar, como HTTP y SSH</td></tr><tr><td>Enumeración</td><td>Reunir información sobre rutas, archivos, usuarios y permisos</td></tr><tr><td>Esteganografía</td><td>Ocultar datos dentro de una imagen aparentemente normal</td></tr><tr><td>Cifrado</td><td>Proteger el contenido para que no pueda leerse sin la clave</td></tr><tr><td>Hash para cracking</td><td>Datos extraídos de un archivo que permiten verificar contraseñas candidatas</td></tr><tr><td>Ataque de diccionario</td><td>Probar contraseñas de una lista en lugar de inventarlas manualmente</td></tr><tr><td>SSH</td><td>Protocolo de acceso remoto cifrado</td></tr><tr><td>UID 0</td><td>Identificador del usuario root en Linux</td></tr><tr><td><code>sudo -l</code></td><td>Muestra qué comandos puede ejecutar el usuario mediante sudo</td></tr><tr><td><code>NOPASSWD</code></td><td>Permite ejecutar la orden autorizada sin solicitar contraseña</td></tr><tr><td>Paginador</td><td>Programa para leer textos largos por pantallas</td></tr><tr><td>Shell escape</td><td>Función que permite lanzar un comando del sistema desde otro programa</td></tr><tr><td>Escalada de privilegios</td><td>Pasar de una cuenta limitada a otra con mayores permisos</td></tr></table>
+<h3>12. Autoevaluación: intenta responder sin mirar arriba</h3>
+<ul>
+<li>¿Por qué empezamos con Nmap antes de atacar SSH o HTTP?</li>
+<li>¿Qué diferencia hay entre esconder datos en una imagen y cifrar un documento?</li>
+<li>¿Qué nos aportó <code>stegseek</code> y para qué servía <code>[CREDENCIAL OMITIDA]</code>?</li>
+<li>¿Por qué el archivo <code>Cocineros</code> podía ser un documento Office aunque no tuviera extensión?</li>
+<li>¿Qué hace <code>office2john.py</code> y qué hace John después?</li>
+<li>¿Por qué los nombres Sofia, Carlos y Luis no eran todavía credenciales válidas?</li>
+<li>¿Qué diferencia hay entre <code>-L</code> y <code>-P</code> en Hydra?</li>
+<li>¿Qué implica exactamente <code>(ALL) NOPASSWD: /usr/bin/crash</code>?</li>
+<li>¿Por qué falló <code>crash /boot/vmlinuz-...</code>?</li>
+<li>¿Qué papel desempeñó el paginador en la escalada?</li>
+<li>¿Cómo demostramos que la shell final era realmente root?</li>
+<li>Si encuentras otro binario en <code>sudo -l</code>, ¿qué capacidades investigarías primero?</li>
+</ul>
+<h3>13. Resumen de bolsillo</h3>
+<p><strong>Cadena de ataque:</strong> <code>Nmap → HTTP → cachopo.jpg → stegseek/[CREDENCIAL OMITIDA] → /mycachopo/ → Cocineros → office2john/John/[CREDENCIAL OMITIDA] → Sofia-Carlos-Luis → Hydra → [CREDENCIAL OMITIDA] → sudo -l → crash -h → !sh → root</code>.</p>
+<p><strong>Lección más importante:</strong> cada resultado debe orientar la siguiente decisión. La técnica decisiva no siempre es la más sofisticada: aquí una simple ayuda mostrada en un paginador, ejecutada bajo <code>sudo</code>, fue suficiente para obtener root.</p>
+<hr>
+<p>_Documento elaborado como material de estudio de un laboratorio autorizado. Los comandos y resultados reflejan los pasos confirmados durante la resolución; se han omitido intentos no productivos salvo cuando explican un concepto importante._</p><h2>Aprendizajes y defensa</h2><p>El reconocimiento sirve para formular hipótesis, no para asumir vulnerabilidades por el mero hecho de encontrar un servicio. Cada salto de privilegios debe validarse con evidencias y contextualizarse. Las mitigaciones deben corregir la causa raíz: exposición de información, uso inseguro de intérpretes, permisos excesivos o ejecución privilegiada de contenido modificable.</p><p><strong>Estado:</strong> máquina resuelta en laboratorio autorizado. Informe ampliado sobre las notas originales.</p></main><footer><strong>&lt;Franky<span>HE</span>/&gt;</strong><p>Hacking ético y aprendizaje práctico · FrankyHE</p></footer><script src="../assets/app.js"></script></body></html>
